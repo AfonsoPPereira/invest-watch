@@ -1,0 +1,13 @@
+# For the production image. Secrets and local files stay out.
+.git
+.github
+**/.env
+**/node_modules
+api/vendor
+api/tests
+api/bootstrap/cache/*.php
+api/storage/logs/*
+api/storage/framework/views/*
+web/dist
+web/test-results
+web/playwright-report

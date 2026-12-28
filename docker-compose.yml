@@ -1,0 +1,91 @@
+# Local development only. The credentials below are not used anywhere else.
+# The ports differ from Tarifa Watch, so that both can run at the same time.
+name: invest-watch
+
+x-api: &api
+  image: invest-watch-dev
+  environment: &api-env
+    APP_ENV: local
+    APP_DEBUG: "true"
+    APP_KEY: base64:bG9jYWwtZGV2ZWxvcG1lbnQtb25seS1rZXktMDAwMDA=
+    APP_URL: http://localhost:5193
+    DB_CONNECTION: pgsql
+    DB_HOST: db
+    DB_DATABASE: invest_watch
+    DB_USERNAME: postgres
+    DB_PASSWORD: postgres
+    MAIL_MAILER: smtp
+    MAIL_HOST: mail
+    MAIL_PORT: 1025
+    MAIL_FROM_ADDRESS: alertas@example.com
+  volumes:
+    - ./api:/app
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: invest_watch
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "127.0.0.1:5452:5432"
+    volumes:
+      # Postgres 18 images keep the data in a versioned folder below this path.
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h localhost"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    <<: *api
+    build:
+      context: .
+      target: base
+    command: sh -c "composer install --no-interaction && php artisan migrate --force && exec frankenphp php-server --root /app/public --listen :8000"
+    ports:
+      - "127.0.0.1:3020:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/up"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 60s
+
+  # Updates the market every day and sends the emails.
+  scheduler:
+    <<: *api
+    command: php artisan schedule:work
+    # The image checks a web server, and this container has none.
+    healthcheck:
+      disable: true
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Catches every email instead of delivering it. Read them on port 8035.
+  mail:
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "127.0.0.1:8035:8025"
+
+  web:
+    image: node:26-slim
+    working_dir: /app
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "127.0.0.1:5193:5173"
+    volumes:
+      - ./web:/app
+      # Linux packages stay out of the host's node_modules.
+      - web-node-modules:/app/node_modules
+
+volumes:
+  db-data:
+  web-node-modules:
