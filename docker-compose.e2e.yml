@@ -1,0 +1,48 @@
+# The production image with throwaway data, for the end-to-end tests. Start it with
+# `npm run e2e` in web/. It runs beside the development containers.
+name: invest-watch-e2e
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: invest_watch
+      POSTGRES_PASSWORD: postgres
+    tmpfs: /var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h localhost"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  mail:
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "127.0.0.1:8135:8025"
+
+  app:
+    image: invest-watch
+    environment:
+      APP_KEY: base64:b25seS1mb3ItZW5kLXRvLWVuZC10ZXN0cy0wMDAwMDA=
+      APP_URL: http://localhost:3120
+      DB_HOST: db
+      DB_DATABASE: invest_watch
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      MAIL_MAILER: smtp
+      MAIL_HOST: mail
+      MAIL_PORT: 1025
+      # Tests never call the real sources.
+      RUN_SCHEDULER: "false"
+    ports:
+      - "127.0.0.1:3120:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      mail:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/up"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
